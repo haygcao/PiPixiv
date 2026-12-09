@@ -1,17 +1,30 @@
 plugins {
-    id("pixiv.android.library.compose")
+    id("pixiv.multiplatform.compose")
+    id("pixiv.koin-annotations")
 }
 
-android {
-    namespace = "com.mrl.pixiv.history"
-}
+kotlin {
+    android {
+        namespace = "com.mrl.pixiv.history"
+    }
 
-dependencies {
-    implementation(project(":common:data"))
-    implementation(project(":common:repository"))
-    implementation(project(":common:ui"))
-    implementation(project(":common:core"))
+    sourceSets {
+        commonMain.dependencies {
+            implementation(libs.koin.compose.viewmodel)
+            implementation(project(":lib_strings"))
+            implementation(project(":common:data"))
+            implementation(project(":common:repository"))
+            implementation(project(":common:ui"))
+            implementation(project(":common:core"))
+            implementation(project(":common:icons"))
 
-    // Paging
-    implementation(androidx.bundles.paging)
+            // Paging
+            implementation(libs.bundles.androidx.paging)
+        }
+
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+            implementation(libs.kotlinx.coroutines.test)
+        }
+    }
 }

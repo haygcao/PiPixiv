@@ -1,24 +1,35 @@
 plugins {
-    id("pixiv.android.library.compose")
-    alias(kotlinx.plugins.serialization)
+    id("pixiv.multiplatform.compose")
+    id("pixiv.koin-annotations")
+    alias(libs.plugins.kotlin.serialization)
 }
 
-android {
-    namespace = "com.mrl.pixiv.common.datasource.local"
+kotlin {
+    android {
+        namespace = "com.mrl.pixiv.common.datasource.local"
+    }
+    sourceSets {
+        commonMain.dependencies {
+            // Serialization
+            implementation(libs.bundles.kotlinx.serialization)
+            // Room
+            api(libs.androidx.room3.runtime)
+            implementation(libs.androidx.sqlite.bundled)
+            // FileKit
+            implementation(libs.filekit.core)
+        }
+        jvmTest.dependencies {
+            implementation(kotlin("test"))
+            implementation(project.dependencies.platform(libs.kotlinx.coroutines.bom))
+            implementation(libs.kotlinx.coroutines.test)
+        }
+    }
+
 }
 
 dependencies {
-    implementation(project(":common:data"))
-    implementation(project(":common:core"))
-
-    // Serialization
-    implementation(kotlinx.bundles.serialization)
-    // Room
-    implementation(androidx.room.runtime)
-    ksp(androidx.room.compiler)
-    // WorkManager
-    implementation(androidx.bundles.workmanager)
-    // Koin
-    implementation(libs.bundles.koin)
-    ksp(libs.koin.ksp.compiler)
+    kspAndroid(libs.androidx.room3.compiler)
+    kspIosArm64(libs.androidx.room3.compiler)
+    kspIosSimulatorArm64(libs.androidx.room3.compiler)
+    kspJvm(libs.androidx.room3.compiler)
 }

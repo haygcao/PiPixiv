@@ -1,22 +1,27 @@
 plugins {
-    id("pixiv.android.library.compose")
-    alias(kotlinx.plugins.serialization)
-    alias(kotlinx.plugins.ktorfit)
+    id("pixiv.multiplatform.compose")
+    alias(libs.plugins.kotlin.serialization)
+    id("com.google.devtools.ksp")
+    alias(libs.plugins.ktorfit)
 }
 
-android {
-    namespace = "com.mrl.pixiv.common.datasource.remote"
-}
+kotlin {
+    android {
+        namespace = "com.mrl.pixiv.common.datasource.remote"
+    }
 
-dependencies {
-    implementation(project(":common:data"))
+    sourceSets {
+        commonMain.dependencies {
+            implementation(project(":common:data"))
 
-    // Serialization
-    implementation(kotlinx.bundles.serialization)
-    // Ktorfit
-    implementation(kotlinx.ktorfit.lite)
+            // Serialization
+            implementation(libs.bundles.kotlinx.serialization)
+            // Ktorfit
+            implementation(libs.kotlinx.ktorfit.lite)
+        }
+    }
 }
 
 ktorfit {
-    compilerPluginVersion.set("2.3.3")
+
 }

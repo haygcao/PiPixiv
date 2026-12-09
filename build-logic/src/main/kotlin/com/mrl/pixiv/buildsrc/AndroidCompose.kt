@@ -28,10 +28,10 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
  * Configure Compose-specific options
  */
 fun Project.configureAndroidCompose(
-    commonExtension: CommonExtension<*, *, *, *, *, *>,
+    commonExtension: CommonExtension,
 ) {
     commonExtension.apply {
-        buildFeatures {
+        buildFeatures.apply {
             compose = true
         }
     }
@@ -42,23 +42,17 @@ fun Project.configureAndroidCompose(
         }
     }
 
-    val compose = extensions.getByType<VersionCatalogsExtension>().named("compose")
-    val kotlinx = extensions.getByType<VersionCatalogsExtension>().named("kotlinx")
     val libs = extensions.getByType<VersionCatalogsExtension>().named("libs")
     dependencies {
-        implementation(platform(compose.findLibrary("bom").get()))
-        implementation(compose.findBundle("baselibs").get())
-        // KotlinX Collections Immutable
-        implementation(kotlinx.findLibrary("collections-immutable").get())
-        // Toast
-        implementation(libs.findLibrary("sonner").get())
+        implementation(platform(libs.findLibrary("compose-bom").get()))
+        implementation(libs.findBundle("compose-baselibs-android").get())
     }
 }
 
 private fun Project.buildComposeMetricsParameters(): List<String> {
     val metricParameters = mutableListOf<String>()
     val enableMetricsProvider = project.providers.gradleProperty("enableComposeCompilerMetrics")
-    val enableMetrics = (enableMetricsProvider.orNull == "true") || true
+    val enableMetrics = (enableMetricsProvider.orNull == "true")
     if (enableMetrics) {
         val metricsFolder = project.layout.buildDirectory.file("compose-metrics").get().asFile
         metricParameters.add("-P")
@@ -68,7 +62,7 @@ private fun Project.buildComposeMetricsParameters(): List<String> {
     }
 
     val enableReportsProvider = project.providers.gradleProperty("enableComposeCompilerReports")
-    val enableReports = (enableReportsProvider.orNull == "true") || true
+    val enableReports = (enableReportsProvider.orNull == "true")
     if (enableReports) {
         val reportsFolder = project.layout.buildDirectory.file("compose-reports").get().asFile
         metricParameters.add("-P")

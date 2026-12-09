@@ -1,0 +1,374 @@
+package com.mrl.pixiv.community
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.unfilled.Notifications
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.paging.LoadState
+import androidx.paging.compose.collectAsLazyPagingItems
+import com.mrl.pixiv.common.compose.IllustGridSpacing
+import com.mrl.pixiv.common.compose.layout.currentPaneLayoutInfo
+import com.mrl.pixiv.common.compose.layout.pageViewportPadding
+import com.mrl.pixiv.common.compose.theme.groupContainer
+import com.mrl.pixiv.common.compose.theme.groupInset
+import com.mrl.pixiv.common.compose.theme.tabularNumbers
+import com.mrl.pixiv.common.compose.ui.ContentPullToRefreshBox
+import com.mrl.pixiv.common.compose.ui.PagingAppendState
+import com.mrl.pixiv.common.compose.ui.PagingContentState
+import com.mrl.pixiv.common.compose.ui.image.LoadingImage
+import com.mrl.pixiv.common.data.notification.PixivNotification
+import com.mrl.pixiv.common.repository.CommunityRepository
+import com.mrl.pixiv.common.repository.NotificationTarget
+import com.mrl.pixiv.common.repository.requireUserInfoFlow
+import com.mrl.pixiv.common.repository.resolveNotificationTarget
+import com.mrl.pixiv.common.router.NavigationManager
+import com.mrl.pixiv.common.router.currentNavigationManager
+import com.mrl.pixiv.common.util.RStrings
+import com.mrl.pixiv.common.util.convertUtcStringToLocalDateTime
+import com.mrl.pixiv.strings.back
+import com.mrl.pixiv.strings.community_empty_notifications
+import com.mrl.pixiv.strings.community_notification
+import com.mrl.pixiv.strings.community_notifications
+import com.mrl.pixiv.strings.community_refresh
+import com.mrl.pixiv.strings.community_unknown_link
+import com.mrl.pixiv.strings.community_unread_failed
+import com.mrl.pixiv.strings.retry
+import com.mrl.pixiv.strings.view_more
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.stringResource
+import org.koin.compose.viewmodel.koinViewModel
+import org.koin.core.parameter.parametersOf
+
+@Composable
+fun NotificationScreen(
+    onViewMore: (Long, String?) -> Unit,
+    modifier: Modifier = Modifier,
+    notificationId: Long? = null,
+    title: String? = null,
+    viewModel: NotificationViewModel = koinViewModel(key = "notifications-$notificationId") {
+        parametersOf(notificationId)
+    },
+    navigationManager: NavigationManager = currentNavigationManager(),
+) {
+    val notifications = viewModel.notifications.collectAsLazyPagingItems()
+    val openedIds by viewModel.openedIds.collectAsStateWithLifecycle()
+    val listState = rememberLazyListState()
+    val unread by CommunityRepository.unreadState.collectAsStateWithLifecycle()
+    val userInfo by requireUserInfoFlow.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val uriHandler = LocalUriHandler.current
+    val unavailableMessage = stringResource(RStrings.community_unknown_link)
+    val refresh = {
+        notifications.refresh()
+        viewModel.refreshUnread()
+    }
+    LifecycleResumeEffect(userInfo.user.id) {
+        // 返回时同步服务端已读状态，但游标分页刷新只会重载第一页；
+        // 列表已滚动时刷新会把位置重置到顶部，此时改由本地记录显示已打开的通知。
+        if (shouldRefreshNotificationsOnResume(notifications.itemCount, listState.firstVisibleItemIndex)) {
+            notifications.refresh()
+        }
+        viewModel.refreshUnread()
+        onPauseOrDispose {}
+    }
+    NotificationScaffold(
+        title = title?.takeIf(String::isNotBlank)
+            ?: stringResource(RStrings.community_notifications),
+        modifier = modifier,
+        snackbarHost = { SnackbarHost(snackbar) },
+        onBack = navigationManager::popBackStack,
+        onRefresh = refresh,
+    ) { padding ->
+        ContentPullToRefreshBox(
+            scrollableState = listState,
+            isRefreshing = notifications.loadState.refresh is LoadState.Loading,
+            hasContent = notifications.itemCount > 0,
+            onRefresh = refresh,
+            modifier = Modifier.fillMaxSize().pageViewportPadding(padding),
+        ) {
+            val edgePadding = IllustGridSpacing.edgePadding(currentPaneLayoutInfo())
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                state = listState,
+                contentPadding = PaddingValues(
+                    start = edgePadding,
+                    top = 8.dp,
+                    end = edgePadding,
+                    bottom = padding.calculateBottomPadding() + 24.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+            ) {
+                if (unread.accountId == userInfo.user.id && unread.failed) {
+                    item(key = "unread-error") {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                stringResource(RStrings.community_unread_failed),
+                                Modifier.weight(1f)
+                            )
+                            TextButton(onClick = viewModel::refreshUnread) {
+                                Text(
+                                    stringResource(
+                                        RStrings.retry
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+                if (notifications.itemCount > 0 && notifications.loadState.refresh is LoadState.Error) {
+                    item(key = "refresh-state") {
+                        PagingContentState(
+                            loadStates = notifications.loadState,
+                            itemCount = notifications.itemCount,
+                            onRetry = notifications::retry,
+                        )
+                    }
+                }
+                items(
+                    count = notifications.itemCount,
+                    key = { index -> "notification-$index-${notifications.peek(index)?.id}" },
+                ) { index ->
+                    notifications[index]?.let { notification ->
+                        NotificationRow(
+                            notification = notification.withLocalReadState(openedIds),
+                            index = index,
+                            count = notifications.itemCount,
+                            onViewMore = { id, moreTitle ->
+                                viewModel.markOpened(id)
+                                onViewMore(id, moreTitle)
+                            },
+                            onClick = {
+                                val opened = when (val target =
+                                    resolveNotificationTarget(notification.targetUrl)) {
+                                    is NotificationTarget.Illust -> {
+                                        navigationManager.navigateToSinglePictureScreen(target.id)
+                                        true
+                                    }
+
+                                    is NotificationTarget.Novel -> {
+                                        navigationManager.navigateToNovelDetailScreen(target.id)
+                                        true
+                                    }
+
+                                    is NotificationTarget.User -> {
+                                        navigationManager.navigateToProfileDetailScreen(target.id)
+                                        true
+                                    }
+
+                                    is NotificationTarget.Web ->
+                                        runCatching { uriHandler.openUri(target.url) }.isSuccess
+
+                                    null -> false
+                                }
+                                if (opened) {
+                                    viewModel.markOpened(notification.id)
+                                } else {
+                                    scope.launch { snackbar.showSnackbar(unavailableMessage) }
+                                }
+                            },
+                        )
+                    }
+                }
+                if (notifications.itemCount > 0 && notifications.loadState.refresh is LoadState.NotLoading && notifications.loadState.append !is LoadState.NotLoading) {
+                    item(key = "append-state") {
+                        PagingAppendState(
+                            notifications.loadState,
+                            notifications.itemCount,
+                            notifications::retry
+                        )
+                    }
+                }
+            }
+            if (notifications.itemCount == 0) {
+                PagingContentState(
+                    loadStates = notifications.loadState,
+                    itemCount = notifications.itemCount,
+                    onRetry = notifications::retry,
+                    modifier = Modifier.padding(bottom = padding.calculateBottomPadding()),
+                    emptyMessage = stringResource(RStrings.community_empty_notifications),
+                )
+            }
+        }
+    }
+}
+
+/** 仅在列表停在顶部时自动刷新，避免游标分页重载第一页后丢失滚动位置。 */
+internal fun shouldRefreshNotificationsOnResume(itemCount: Int, firstVisibleItemIndex: Int): Boolean =
+    itemCount > 0 && firstVisibleItemIndex == 0
+
+/** 将本地已打开的通知显示为已读，直到下次刷新拿到服务端状态。 */
+internal fun PixivNotification.withLocalReadState(openedIds: Set<Long>): PixivNotification =
+    if (id in openedIds) {
+        copy(isRead = true, viewMore = viewMore?.copy(unreadExists = false))
+    } else {
+        this
+    }
+
+@Composable
+private fun NotificationRow(
+    notification: PixivNotification,
+    index: Int,
+    count: Int,
+    onViewMore: (Long, String?) -> Unit,
+    onClick: () -> Unit,
+) {
+    val text = remember(notification.content.text) {
+        notificationTextToAnnotatedString(notification.content.text)
+    }
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = ListItemDefaults.segmentedShapes(index, count).shape,
+        color = if (notification.isRead) {
+            MaterialTheme.colorScheme.groupContainer
+        } else {
+            MaterialTheme.colorScheme.groupInset
+        },
+    ) {
+        Column {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                val avatar = notification.content.leftImage?.takeIf(String::isNotBlank)
+                if (avatar != null) {
+                    LoadingImage(
+                        model = avatar,
+                        modifier = Modifier.size(48.dp).clip(CircleShape),
+                        contentScale = ContentScale.Crop,
+                    )
+                } else {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    ) {
+                        Icon(
+                            Icons.Rounded.Notifications,
+                            contentDescription = null,
+                            modifier = Modifier.padding(12.dp).size(24.dp),
+                        )
+                    }
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text.ifBlank { AnnotatedString(stringResource(RStrings.community_notification)) },
+                        style = if (notification.isRead) {
+                            MaterialTheme.typography.bodyMedium
+                        } else {
+                            MaterialTheme.typography.bodyMediumEmphasized
+                        },
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (notification.createdDatetime.isNotBlank()) {
+                        Text(
+                            runCatching { convertUtcStringToLocalDateTime(notification.createdDatetime) }
+                                .getOrDefault(notification.createdDatetime),
+                            style = MaterialTheme.typography.labelSmall.tabularNumbers,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (!notification.isRead) {
+                    UnreadNotificationIndicator()
+                }
+                notification.content.rightImage?.takeIf(String::isNotBlank)?.let { image ->
+                    LoadingImage(
+                        model = image,
+                        modifier = Modifier.size(56.dp).clip(MaterialTheme.shapes.small),
+                        contentScale = ContentScale.Crop,
+                    )
+                }
+            }
+            notification.viewMore?.let { more ->
+                TextButton(
+                    onClick = { onViewMore(notification.id, more.title.takeIf(String::isNotBlank)) },
+                    modifier = Modifier.padding(start = 68.dp, bottom = 8.dp),
+                ) {
+                    Text(
+                        more.title.ifBlank { stringResource(RStrings.view_more) },
+                        modifier = Modifier.weight(1f, fill = false),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (more.unreadExists) UnreadNotificationIndicator(Modifier.padding(start = 8.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NotificationScaffold(
+    title: String,
+    modifier: Modifier = Modifier,
+    snackbarHost: @Composable () -> Unit = {},
+    onBack: () -> Unit = {},
+    onRefresh: () -> Unit = {},
+    content: @Composable (PaddingValues) -> Unit,
+) {
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        topBar = {
+            TopAppBar(
+                title = { Text(title) },
+                navigationIcon = {
+                    IconButton(onClick = onBack, shapes = IconButtonDefaults.shapes()) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(RStrings.back))
+                    }
+                },
+                actions = {
+                    IconButton(onClick = onRefresh, shapes = IconButtonDefaults.shapes()) {
+                        Icon(Icons.Rounded.Refresh, stringResource(RStrings.community_refresh))
+                    }
+                },
+            )
+        },
+        snackbarHost = snackbarHost,
+    ) { padding -> content(padding) }
+}

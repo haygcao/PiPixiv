@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reading_title">Okuma listem</string>
+    <string name="data_storage_title">Veriler ve depolama</string>
+    <string name="download_settings_title">İndirme ayarları</string>
+    <string name="settings_section_content">İçerik ve deneyim</string>
+    <string name="settings_section_app">Uygulama</string>
+    <string name="settings_section_account">Hesap</string>
+    <string name="profile_view_homepage">Profili görüntüle</string>
+    <string name="settings_section_general">Genel</string>
+    <string name="settings_section_work_grid">Eser ızgarası</string>
+    <string name="settings_section_image_preview">Görsel önizlemesi</string>
+    <string name="settings_section_novel_tags">Roman etiketleri</string>
+    <string name="settings_section_search_defaults">Varsayılan arama</string>
+    <string name="settings_section_result_display">Sonuç görünümü</string>
+    <string name="settings_section_content_filters">İçerik filtreleri</string>
+    <string name="unblock_item">Engeli kaldır</string>
+    <string name="liquid_glass_navigation">Liquid Glass efektli gezinme</string>
+    <string name="liquid_glass_navigation_desc">Standart alt gezinme çubuğunu kullanmak için bu seçeneği kapatın.</string>
+</resources>

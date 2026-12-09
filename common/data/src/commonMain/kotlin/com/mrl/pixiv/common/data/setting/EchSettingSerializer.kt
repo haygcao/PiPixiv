@@ -1,0 +1,46 @@
+package com.mrl.pixiv.common.data.setting
+
+import com.mrl.pixiv.common.data.setting.UserPreference.BypassSetting.ECH
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonIgnoreUnknownKeys
+
+internal object EchSettingSerializer : KSerializer<ECH> {
+    override val descriptor: SerialDescriptor = StoredEchSetting.serializer().descriptor
+
+    override fun deserialize(decoder: Decoder): ECH {
+        val stored = decoder.decodeSerializableValue(StoredEchSetting.serializer())
+        return ECH(normalizeDohUrl(stored.url))
+    }
+
+    override fun serialize(encoder: Encoder, value: ECH) {
+        encoder.encodeSerializableValue(
+            StoredEchSetting.serializer(),
+            StoredEchSetting(normalizeDohUrl(value.url)),
+        )
+    }
+}
+
+// 读取旧版 JSON 设置和备份时，忽略已移除的 IP 池、非严格 SSL 和超时字段。
+@Serializable
+@SerialName("sni")
+@JsonIgnoreUnknownKeys
+private data class StoredEchSetting(
+    val url: String = ECH.DEFAULT_DOH_URL,
+)
+
+private fun normalizeDohUrl(value: String): String {
+    val url = value.trim()
+    return if (
+        !url.startsWith("https://", ignoreCase = true) ||
+        url.removeSuffix("/").equals("https://doh.pub/dns-query", ignoreCase = true)
+    ) {
+        ECH.DEFAULT_DOH_URL
+    } else {
+        url
+    }
+}

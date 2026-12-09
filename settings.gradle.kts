@@ -1,15 +1,5 @@
 @file:Suppress("UnstableApiUsage")
 
-import java.io.FileInputStream
-import java.util.Properties
-
-
-val localProperties = Properties()
-val localFile = file("local.properties")
-if (localFile.exists()) {
-    localProperties.load(FileInputStream(localFile))
-}
-
 pluginManagement {
     includeBuild("build-logic")
     repositories {
@@ -25,18 +15,8 @@ pluginManagement {
         maven(url = "https://www.jitpack.io")
     }
 }
+
 dependencyResolutionManagement {
-    versionCatalogs {
-        create("kotlinx") {
-            from(files("gradle/kotlinx.versions.toml"))
-        }
-        create("androidx") {
-            from(files("gradle/androidx.versions.toml"))
-        }
-        create("compose") {
-            from(files("gradle/compose.versions.toml"))
-        }
-    }
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google {
@@ -50,8 +30,16 @@ dependencyResolutionManagement {
         maven(url = "https://www.jitpack.io")
     }
 }
+
+plugins {
+    id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
+}
+
 rootProject.name = "PiPixiv"
 include(":app")
+include(":composeApp")
+include(":desktopApp")
+include(":iosExport")
 include(":lib_strings")
 include(":baselineprofile")
 

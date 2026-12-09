@@ -1,31 +1,56 @@
 plugins {
-    id("pixiv.android.library.compose")
-    alias(kotlinx.plugins.serialization)
+    id("pixiv.multiplatform.compose")
+    id("pixiv.koin-annotations")
+    alias(libs.plugins.kotlin.serialization)
 }
 
-android {
-    namespace = "com.mrl.pixiv.common.repository"
-}
+kotlin {
+    android {
+        namespace = "com.mrl.pixiv.common.repository"
 
-dependencies {
-    implementation(project(":common:data"))
-    implementation(project(":common:network"))
-    api(project(":common:datasource-local"))
-    implementation(project(":common:datasource-remote"))
-    implementation(project(":common:core"))
+        androidResources {
+            enable = true
+        }
+    }
 
-    // Paging
-    implementation(androidx.bundles.paging)
-    // Serialization
-    implementation(kotlinx.bundles.serialization)
-    // Ktor
-    implementation(kotlinx.bundles.ktor)
+    sourceSets {
+        commonMain.dependencies {
+            implementation(project(":lib_strings"))
+            implementation(project(":common:ai"))
+            implementation(project(":common:data"))
+            implementation(project(":common:network"))
+            implementation(project(":common:datasource-local"))
+            implementation(project(":common:datasource-remote"))
+            implementation(project(":common:core"))
 
-    // WorkManager
-    implementation(androidx.bundles.workmanager)
-    // Coil
-    implementation(platform(libs.coil3.bom))
-    implementation(libs.bundles.coil3)
-    // GIF encoder
-    implementation(libs.gifkt)
+            // Paging
+            implementation(libs.bundles.androidx.paging)
+            // Serialization
+            implementation(libs.bundles.kotlinx.serialization)
+            // Ktor
+            implementation(libs.bundles.kotlinx.ktor)
+
+            // Coil
+            implementation(project.dependencies.platform(libs.coil3.bom))
+            implementation(libs.bundles.coil3)
+            // GIF encoder
+            implementation(libs.gifkt)
+            implementation(libs.filekit.core)
+            implementation(libs.okio)
+            implementation(libs.kotlinx.atomicfu)
+        }
+
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+            implementation(project.dependencies.platform(libs.kotlinx.coroutines.bom))
+            implementation(libs.kotlinx.coroutines.test)
+            implementation(libs.kotlinx.ktor.client.mock)
+        }
+
+        androidMain.dependencies {
+            implementation(libs.androidx.core.ktx)
+            // WorkManager
+            implementation(libs.bundles.androidx.workmanager)
+        }
+    }
 }

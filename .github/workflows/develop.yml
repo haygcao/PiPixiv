@@ -3,104 +3,382 @@ on:
   push:
     branches:
       - develop
+      - 'feature/**'
   workflow_dispatch:
     inputs:
       name:
         description: "Dev-Build"
         default: "Generate dev build"
+      windowsArtifactRunId:
+        description: "Existing run ID for Windows startup only; leave empty to build all platforms"
+        type: string
+        default: ""
 
 jobs:
-  build:
+  android-foss:
+    if: ${{ inputs.windowsArtifactRunId == '' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Setup Java
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6
         with:
           distribution: 'temurin'
-          java-version: 21
+          java-version: 25
           cache: 'gradle'
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-37.2'
 
       - name: Set up gradle
-        uses: gradle/actions/setup-gradle@v5
+        uses: gradle/actions/setup-gradle@v6
 
       - name: Decode Keystore
         env:
           ENCODED_STRING: ${{ secrets.KEYSTORE_BASE_64 }}
-          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
-          RELEASE_KEYSTORE_ALIAS: ${{ secrets.RELEASE_KEYSTORE_ALIAS }}
-          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-
         run: |
-          echo ${{ github.ref }}
           echo $ENCODED_STRING > keystore-b64.txt
           base64 -d keystore-b64.txt > pipixiv.jks
-
-      - name: Add Google Services
-        env:
-          GOOGLE_SERVICE_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
-
-        run: |
-          echo $GOOGLE_SERVICE_JSON > app/google-services.json
-
-      - name: Add Kotzilla Sdk
-        env:
-          KOTZILLA_SDK_JSON: ${{ secrets.KOTZILLA_SDK_JSON }}
-        run: |
-          echo $KOTZILLA_SDK_JSON > app/kotzilla.json
 
       - name: Build Foss Release apk
         env:
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           RELEASE_KEYSTORE_ALIAS: ${{ secrets.RELEASE_KEYSTORE_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-          GH_USERNAME: ${{ secrets.GH_USERNAME }}
-          GH_PACKAGE_TOKEN: ${{ secrets.GH_PACKAGE_TOKEN }}
-        run: ./gradlew assembleFossRelease -PapplyFirebasePlugins=false --stacktrace
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+        run: |
+          sed -i -e '/firebase/d' -e '/google.services/d' {.,app}/build.gradle.kts
+          sed -i '/foojay/d' settings.gradle.kts
+          ./gradlew assembleRelease -PapplyFirebasePlugins=false -Pdebug=false --stacktrace
+
+      - name: Upload Android Artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-foss-apk
+          path: |
+            app/release/foss/*.apk
+
+  android-default:
+    if: ${{ inputs.windowsArtifactRunId == '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Setup Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: 25
+          cache: 'gradle'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-37.2'
+
+      - name: Set up gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Decode Keystore
+        env:
+          ENCODED_STRING: ${{ secrets.KEYSTORE_BASE_64 }}
+        run: |
+          echo $ENCODED_STRING > keystore-b64.txt
+          base64 -d keystore-b64.txt > pipixiv.jks
+
+      - name: Add Google Services
+        env:
+          GOOGLE_SERVICE_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          echo $GOOGLE_SERVICE_JSON > app/google-services.json
+
       - name: Build Default Release apk
         env:
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           RELEASE_KEYSTORE_ALIAS: ${{ secrets.RELEASE_KEYSTORE_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-          GH_USERNAME: ${{ secrets.GH_USERNAME }}
-          GH_PACKAGE_TOKEN: ${{ secrets.GH_PACKAGE_TOKEN }}
-        run: ./gradlew assembleDefaultRelease -PapplyFirebasePlugins=true --stacktrace
-
-      - name: Get release file apk path
-        id: releaseApks
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
         run: |
-          RELEASE_APKS=$(find app/build/outputs/apk/*/release/*.apk)
-          echo "Found APKs:"
-          echo "$RELEASE_APKS"
-          delimiter="|"
-          echo "release_apks<<$delimiter" >> $GITHUB_OUTPUT
-          echo "$RELEASE_APKS" >> $GITHUB_OUTPUT
-          echo "$delimiter" >> $GITHUB_OUTPUT
+          ./gradlew assembleRelease -PapplyFirebasePlugins=true -Pdebug=false --stacktrace
 
-      - name: Upload Release Build to Artifacts
-        uses: actions/upload-artifact@v6
+      - name: Upload Android Artifacts
+        uses: actions/upload-artifact@v7
         with:
-          name: release-apks
-          path: ${{ steps.releaseApks.outputs.release_apks }}
+          name: android-default-apk
+          path: |
+            app/release/default/*.apk
+
+  desktop-linux:
+    if: ${{ inputs.windowsArtifactRunId == '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Setup Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'zulu'
+          java-version: 25
+          cache: 'gradle'
+
+      - name: Set up gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Setup Sentry CLI
+        run: python .github/scripts/setup-sentry-cli.py
+
+      - name: Build Linux Distributions
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          SENTRY_ORG: pipixiv
+          SENTRY_PROJECT: pipixiv
+        run: ./gradlew :desktopApp:packageReleaseAppImage :desktopApp:packageReleaseDeb :desktopApp:uploadDesktopSentryMapping -Pdebug=false
+
+      - name: Save desktop Sentry mapping
+        if: ${{ always() && hashFiles('desktopApp/build/compose/binaries/main-release/proguard/mapping.txt') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-linux-sentry-mapping
+          if-no-files-found: error
+          path: |
+            desktopApp/build/compose/binaries/main-release/proguard/mapping.txt
+            desktopApp/build/compose/binaries/main-release/proguard/sentry-debug-meta.properties
+
+      - name: Upload Linux Artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-artifacts
+          if-no-files-found: error
+          path: |
+            desktopApp/build/compose/binaries/main-release/AppImage/*.AppImage
+            desktopApp/build/compose/binaries/main-release/deb/*.deb
+
+  desktop-windows:
+    runs-on: windows-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Setup Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'zulu'
+          java-version: 25
+          cache: 'gradle'
+
+      - name: Set up gradle
+        if: ${{ inputs.windowsArtifactRunId == '' }}
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Setup Sentry CLI
+        if: ${{ inputs.windowsArtifactRunId == '' }}
+        run: python .github/scripts/setup-sentry-cli.py
+
+      - name: Build Windows Distribution
+        if: ${{ inputs.windowsArtifactRunId == '' }}
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          SENTRY_ORG: pipixiv
+          SENTRY_PROJECT: pipixiv
+        run: ./gradlew :desktopApp:packageReleaseMsi :desktopApp:uploadDesktopSentryMapping -Pdebug=false
+
+      - name: Save desktop Sentry mapping
+        if: ${{ always() && inputs.windowsArtifactRunId == '' && hashFiles('desktopApp/build/compose/binaries/main-release/proguard/mapping.txt') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-windows-sentry-mapping
+          if-no-files-found: error
+          path: |
+            desktopApp/build/compose/binaries/main-release/proguard/mapping.txt
+            desktopApp/build/compose/binaries/main-release/proguard/sentry-debug-meta.properties
+
+      - name: Download Windows MSI for startup verification
+        if: ${{ inputs.windowsArtifactRunId != '' }}
+        uses: actions/download-artifact@v8
+        with:
+          name: windows-artifacts
+          run-id: ${{ inputs.windowsArtifactRunId }}
+          github-token: ${{ github.token }}
+          path: desktopApp/build/compose/binaries/main-release/msi
+
+      - name: Verify Windows installation and startup
+        timeout-minutes: 8
+        shell: pwsh
+        env:
+          WINDOWS_ARTIFACT_RUN_ID: ${{ inputs.windowsArtifactRunId }}
+        run: |
+          $installers = @(Get-ChildItem 'desktopApp/build/compose/binaries/main-release/msi/*.msi')
+          if ($installers.Count -ne 1) { throw "Expected exactly one Windows MSI" }
+          $backend = if ($env:WINDOWS_ARTIFACT_RUN_ID) { 'Auto' } else { 'Tao' }
+          ./.github/scripts/test-windows-startup.ps1 -MsiPath $installers[0].FullName -OutputDirectory "$env:RUNNER_TEMP/windows-startup" -ExpectedWindowBackend $backend
+
+      - name: Upload Windows startup diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-startup-diagnostics
+          path: ${{ runner.temp }}/windows-startup
+          if-no-files-found: ignore
+
+      - name: Upload Windows Artifacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-artifacts
+          path: desktopApp/build/compose/binaries/main-release/msi/*.msi
+          if-no-files-found: ignore
+
+  desktop-macos:
+    if: ${{ inputs.windowsArtifactRunId == '' }}
+    runs-on: macos-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Setup Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'zulu'
+          java-version: 25
+          cache: 'gradle'
+
+      - name: Set up gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Setup Sentry CLI
+        run: python .github/scripts/setup-sentry-cli.py
+
+      - name: Build MacOS Distribution
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          SENTRY_ORG: pipixiv
+          SENTRY_PROJECT: pipixiv
+        run: ./gradlew :desktopApp:packageReleaseDmg :desktopApp:uploadDesktopSentryMapping -Pdebug=false
+
+      - name: Save desktop Sentry mapping
+        if: ${{ always() && hashFiles('desktopApp/build/compose/binaries/main-release/proguard/mapping.txt') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-macos-sentry-mapping
+          if-no-files-found: error
+          path: |
+            desktopApp/build/compose/binaries/main-release/proguard/mapping.txt
+            desktopApp/build/compose/binaries/main-release/proguard/sentry-debug-meta.properties
+
+      - name: Upload MacOS Artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-artifacts
+          path: desktopApp/build/compose/binaries/main-release/dmg/*.dmg
+
+  ios:
+    if: ${{ inputs.windowsArtifactRunId == '' }}
+    runs-on: xcode-27
+    env:
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Set up Rust for iOS
+        working-directory: common/network/rust
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal \
+            --target aarch64-apple-ios --target aarch64-apple-ios-sim
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Setup Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: 25
+          cache: 'gradle'
+
+      - name: Set up gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Resolve SwiftPM Dependencies
+        working-directory: iosApp
+        run: xcodebuild -resolvePackageDependencies -project PiPixiv.xcodeproj -scheme PiPixiv
+
+      - name: Setup Sentry CLI
+        run: python3 .github/scripts/setup-sentry-cli.py
+
+      - name: Build iOS IPA
+        env:
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+        run: ./gradlew :composeApp:buildReleaseIpa -Pdebug=false
+
+      - name: Upload iOS dSYMs to Sentry
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: pipixiv
+          SENTRY_PROJECT: pipixiv
+        run: |
+          dsym_dir="composeApp/build/archives/release/PiPixiv.xcarchive/dSYMs"
+          test -d "$dsym_dir"
+          find "$dsym_dir" -maxdepth 1 -name '*.dSYM' | grep -q .
+          "$SENTRY_CLI_EXECUTABLE" debug-files upload \
+            --org "$SENTRY_ORG" \
+            --project "$SENTRY_PROJECT" \
+            "$dsym_dir"
+
+      - name: Upload iOS Artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-artifacts
+          path: composeApp/build/archives/release/PiPixiv.ipa
+
+  release:
+    needs: [ android-foss, android-default, desktop-linux, desktop-windows, desktop-macos, ios ]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: artifacts
 
       - name: Get tag name
-        if: startsWith(github.ref, 'refs/tags/v')
+        run: echo "VERSION_TAG=${GITHUB_REF/refs\/tags\//}" >> $GITHUB_ENV
+
+      - name: Rename release artifacts
         run: |
-          set -x
-          echo "VERSION_TAG=${GITHUB_REF/refs\/tags\//}" >> $GITHUB_ENV
+          mv artifacts/android-foss-apk/*.apk artifacts/android-foss-apk/PiPixiv-${VERSION_TAG}-android-foss.apk
+          mv artifacts/android-default-apk/*.apk artifacts/android-default-apk/PiPixiv-${VERSION_TAG}-android-default.apk
+          mv artifacts/linux-artifacts/AppImage/*.AppImage artifacts/linux-artifacts/PiPixiv-${VERSION_TAG}-linux-x86_64.AppImage
+          mv artifacts/linux-artifacts/deb/*.deb artifacts/linux-artifacts/PiPixiv-${VERSION_TAG}-linux-x86_64.deb
+          mv artifacts/windows-artifacts/*.msi artifacts/windows-artifacts/PiPixiv-${VERSION_TAG}-windows-x86_64.msi
+          mv artifacts/macos-artifacts/*.dmg artifacts/macos-artifacts/PiPixiv-${VERSION_TAG}-macos-arm64.dmg
+          mv artifacts/ios-artifacts/*.ipa artifacts/ios-artifacts/PiPixiv-${VERSION_TAG}-ios.ipa
 
       - name: Create Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        id: create_release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GH_TOKEN }}
         with:
+          token: ${{ secrets.GH_TOKEN }}
           tag_name: ${{ env.VERSION_TAG }}
           name: PiPixiv ${{ env.VERSION_TAG }}
           body: |
@@ -108,5 +386,10 @@ jobs:
           draft: true
           prerelease: false
           files: |
-            ${{ steps.releaseApks.outputs.release_apks }}
-
+            artifacts/android-foss-apk/**/*.apk
+            artifacts/android-default-apk/**/*.apk
+            artifacts/linux-artifacts/*.AppImage
+            artifacts/linux-artifacts/*.deb
+            artifacts/windows-artifacts/**/*.msi
+            artifacts/macos-artifacts/**/*.dmg
+            artifacts/ios-artifacts/*.ipa

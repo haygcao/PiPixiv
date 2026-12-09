@@ -1,4 +1,8 @@
 # Add project specific ProGuard rules here.
+# Conscrypt 反射读取此策略；丢失该方法会导致 ECH 未启用。
+-keep,allowoptimization class com.mrl.pixiv.common.network.PixivEchTrustManager {
+    public org.conscrypt.NetworkSecurityPolicy getNetworkSecurityPolicy();
+}
 # You can control the set of applied configuration files using the
 # proguardFiles setting in build.gradle.kts.
 #
@@ -36,3 +40,9 @@
 -keep class com.mrl.pixiv.common.network.ApiClient
 -keep class com.mrl.pixiv.common.network.AuthClient
 -keep class com.mrl.pixiv.common.network.ImageClient
+-keep class com.mrl.pixiv.common.network.WebClient
+
+# 规避 Compose Foundation 1.13.x 多列瀑布流 CacheWindow 在数据集缩容后的越界崩溃（PIPIXIV-3S）
+-assumevalues class androidx.compose.foundation.ComposeFoundationFlags {
+    public static boolean isUsingCacheWindowInStaggeredGrids return false;
+}

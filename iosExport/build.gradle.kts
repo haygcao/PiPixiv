@@ -1,0 +1,59 @@
+import org.jetbrains.kotlin.gradle.swiftexport.ExperimentalSwiftExportDsl
+
+plugins {
+    alias(libs.plugins.kotlinMultiplatform)
+    alias(libs.plugins.compose.compiler)
+    alias(libs.plugins.composeMultiplatform)
+}
+
+val platformApiDependency = dependencies.project(":common:platform-api")
+
+kotlin {
+    jvmToolchain(25)
+
+    iosArm64()
+    iosSimulatorArm64()
+
+    // Kotlin 2.5 起使用 export { swift { } }；直接声明的 api 依赖会自动导出，无需再逐个 export()
+    export {
+        @OptIn(ExperimentalSwiftExportDsl::class)
+        swift {
+            moduleName = "PiPixivKit"
+            rootPackage = "com.mrl.pixiv.ios"
+
+            // 注册 Xcode 构建阶段调用的 embedSwiftExportForXcode 任务
+            xcodeIntegration {
+                configure(platformApiDependency) {
+                    moduleName = "PiPixivPlatform"
+                    rootPackage = "com.mrl.pixiv.common"
+                }
+            }
+        }
+    }
+
+    sourceSets {
+        iosMain.dependencies {
+            implementation(project(":composeApp"))
+            api(project(":common:platform-api"))
+        }
+    }
+}
+
+// Android Studio 注入的 Build Analyzer 会在任务图就绪时读取所有任务的输出，而 KGP 2.5.0 的
+// copy*SPMIntermediates 计算输出时要先读 SwiftExport/<target>/modules.json。clean 之后这个文件
+// 还没生成，Studio 里的 iOS 构建会直接失败。这里让“只拷贝本模块接口”的过滤等 modules.json
+// 生成后再生效：任务执行时它总是已经存在，拷贝结果不变。
+// 这些任务在本脚本的 afterEvaluate 之后才注册，所以放在 projectsEvaluated（仍早于任务图就绪）。
+val exportTasks = tasks
+gradle.projectsEvaluated {
+    exportTasks.names.filter { it.startsWith("copy") && it.endsWith("SPMIntermediates") }.forEach { taskName ->
+        exportTasks.named(taskName).configure {
+            @Suppress("UNCHECKED_CAST")
+            val filterToOwnModules = property("filterInterfacesToOwnModules") as Property<Boolean>
+            val swiftModulesFile = property("swiftModulesFile") as RegularFileProperty
+            if (filterToOwnModules.getOrElse(false)) {
+                filterToOwnModules.set(swiftModulesFile.locationOnly.map { it.asFile.exists() })
+            }
+        }
+    }
+}

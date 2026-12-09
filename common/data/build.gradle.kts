@@ -1,14 +1,22 @@
 plugins {
-    id("pixiv.android.library.compose")
-    alias(kotlinx.plugins.serialization)
+    id("pixiv.multiplatform.compose")
+    alias(libs.plugins.kotlin.serialization)
 }
 
-android {
-    namespace = "com.mrl.pixiv.common.data"
-}
+kotlin {
+    android {
+        namespace = "com.mrl.pixiv.common.data"
+    }
 
-dependencies {
-    // Serialization
-    implementation(kotlinx.bundles.serialization)
-    implementation(kotlinx.datetime)
+    sourceSets {
+        commonMain.dependencies {
+            // Serialization
+            implementation(libs.bundles.kotlinx.serialization)
+            implementation(libs.kotlinx.datetime)
+        }
+
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+        }
+    }
 }
